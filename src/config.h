@@ -25,7 +25,7 @@
 #define PLAYER_SPEED 6.0f
 #define PLAYER_RADIUS 16.0f
 #define PLAYER_MAX_HEALTH 100.0f
-#define PLAYER_INVINCIBLE_FRAMES 120 // 1 second of invincibility after a hit
+#define PLAYER_INVINCIBLE_FRAMES 120 // 2 seconds of invincibility after a hit
 
 // Player shots. Damage, speed and fire rate of each gun live in weapon.c.
 #define MAX_SHOOTS 32
@@ -40,21 +40,21 @@
 #define SMALL_ENEMY_SPEED 2.5f
 #define SMALL_ENEMY_CONTACT_DAMAGE 10.0f // player health lost on contact
 #define SMALL_ENEMY_SHOT_DAMAGE 5.0f     // player health lost per enemy shot
-#define SMALL_ENEMY_FIRE_FRAMES 30       // frames between shots
+#define SMALL_ENEMY_FIRE_FRAMES 60       // frames between shots
 #define SMALL_ENEMY_POINTS 10            // player points for killing one
 
 #define BIG_ENEMY_HEALTH 280.0f // 14 pistol shots
 #define BIG_ENEMY_SPEED 1.5f
 #define BIG_ENEMY_CONTACT_DAMAGE 20.0f
 #define BIG_ENEMY_SHOT_DAMAGE 12.0f
-#define BIG_ENEMY_FIRE_FRAMES 10
+#define BIG_ENEMY_FIRE_FRAMES 30
 #define BIG_ENEMY_POINTS 25
 
 // Enemy shots
 #define MAX_ENEMY_SHOOTS 32
 #define ENEMY_SHOOT_SPEED 6.0f // slower than the player's, so you can dodge
-#define ENEMY_REACTION_FRAMES                                                  \
-  30 // delay before the first shot after spotting you
+// Delay before the first shot after spotting you
+#define ENEMY_REACTION_FRAMES 30
 
 // Enemy hearing
 #define HEARING_RANGE 480.0f // hears a gunshot this far away; half behind walls
