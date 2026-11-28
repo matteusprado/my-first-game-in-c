@@ -18,6 +18,7 @@ Walls and closed doors block their sight. Doors open when you walk into them and
 | Mouse | Aim the crosshair |
 | Left click | Shoot |
 | P | Pause |
+| 1 2 3 | Buy / equip a gun in the shop |
 | Letters, digits, Backspace | Type your name for the ranking |
 | Enter | Save your name / continue / play again |
 | Esc | Menu: resume, options, quit |
@@ -39,15 +40,26 @@ You have 100 HP. Every zombie is the same size, but the red ones are tougher:
 
 | Zombie | Health | Shots to kill | Contact damage | Shot damage | Fires every |
 |---|---|---|---|---|---|
-| Small | 60 | 3 | 10 | 5 | 1.5 s |
-| Big (red) | 140 | 7 | 20 | 12 | 1 s |
+| Small | 120 | 6 | 10 | 5 | 1 s |
+| Big (red) | 280 | 14 | 20 | 12 | 0.5 s |
 
-- Your shots do 20 damage.
+Shots to kill are with the pistol.
+
 - When a zombie spots you it waits half a second, then shoots orange bullets at you. They are slower than yours, so you can dodge them.
-- After a hit you blink and are invincible for 1 second.
+- After a hit you blink and are invincible for 2 seconds.
 - Shooting a zombie makes it turn and come looking for you.
 - Zombies hear your gunshots up to 480 px away, or half that through walls, and come looking where you fired from.
 - Your health refills at the start of each level.
+
+## Guns
+
+You start with the pistol. Between levels, the shop sells better guns for the points you earned; press 1, 2 or 3 to buy a gun or equip one you own.
+
+| Gun | Price | Damage | Notes |
+|---|---|---|---|
+| Pistol | free | 20 | 3 shots per second |
+| Shotgun | 150 | 15 per pellet | 5 pellets in a fan, 1 shot per second |
+| Rifle | 300 | 25 | 2-shot bursts, the fastest bullets |
 
 ## Scoring and ranking
 
@@ -88,7 +100,8 @@ src/
   map.c/.h     tile map: loading, wall collisions, line of sight, doors, drawing
   player.c/.h  player movement, aiming, taking damage, drawing
   enemy.c/.h   zombie types, vision, chase/search/idle behaviour, drawing
-  shoot.c/.h   pool of player shots
+  shoot.c/.h   pool of shots (player's and zombies')
+  weapon.c/.h  the guns: damage, pellets, bursts, prices and sounds
   level.c/.h   table with each level's map file and zombie speed
   ranking.c/.h top 10 runs per map: sorting, loading and saving
   settings.c/.h resolution, fullscreen and mouse sensitivity: defaults, loading and saving
@@ -100,6 +113,7 @@ tests/
 assets/
   maps/        one text file per level
   tiles/       floor, door and crate sprites
+  sounds/      gun and door sounds
                player and zombie sprites, and their license
 ```
 
@@ -136,6 +150,7 @@ Rules:
 
 - General balance (speeds, health, damage, fire rate, vision, hearing range, exit bonuses): `src/config.h`
 - Map file and zombie speed per level: the table in `src/level.c`
+- Guns: the table in `src/weapon.c`
 - Number and placement of zombies: the map files
 
 ## Credits
