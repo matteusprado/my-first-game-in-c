@@ -12,4 +12,8 @@ void DrawSpriteRotated(Texture2D texture, Vector2 position, Vector2 origin,
 // Draw a thin health bar centered horizontally on 'center'.
 void DrawHealthBar(Vector2 center, float width, float health, float maxHealth);
 
+// Draw text centered horizontally on 'centerX'.
+void DrawCenteredText(const char *text, int centerX, int y, int fontSize,
+                      Color color);
+
 #endif

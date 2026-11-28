@@ -31,6 +31,7 @@ typedef struct Enemy {
   float shotDamage;    // player health lost per shot it fires
   int fireFrames;      // frames between shots
   int fireCooldown;    // frames until the next shot
+  int points;          // points given to the player after killing the enemy
   float rotation;      // degrees, where it is facing
   float baseRotation;  // idle enemies look around this direction
   float idleTimer;

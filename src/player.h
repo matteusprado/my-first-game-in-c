@@ -10,6 +10,9 @@ typedef struct Player {
   Vector2 aim; // normalized direction the player is facing
   float health;
   int invincibleFrames; // while > 0, the player can't be hurt
+  int fireCooldown;     // frames until the gun can fire again
+  int burstLeft;        // volleys still to fire in this trigger pull
+  int burstTimer;       // frames until the next volley of the burst
 } Player;
 
 void InitPlayer(Player *player, Vector2 position);

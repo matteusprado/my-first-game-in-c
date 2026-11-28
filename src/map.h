@@ -15,6 +15,7 @@ typedef enum Tile {
   TILE_CRATE,
   TILE_DOOR,      // closed: blocks movement and sight
   TILE_DOOR_OPEN, // opened by the player, stays open
+  TILE_EXIT,      // reach it to finish the level
 } Tile;
 
 typedef struct EnemySpawn {
@@ -28,6 +29,8 @@ typedef struct Map {
   Tile tiles[MAP_MAX_HEIGHT][MAP_MAX_WIDTH];  // [y][x]
   Tile floors[MAP_MAX_HEIGHT][MAP_MAX_WIDTH]; // floor drawn under crates/doors
   Vector2 playerStart;
+  Vector2 exit; // center of the exit tile
+  bool hasExit;
   int spawnCount;
   EnemySpawn spawns[MAX_ENEMIES];
 } Map;

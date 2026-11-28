@@ -3,12 +3,17 @@
 // project folder, so the level files in assets/maps/ are found).
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "game.h"
 #include "level.h"
+#include "menu.h"
+#include "settings.h"
 #include "raymath.h"
 
 static int failures = 0;
+
+static const Weapon *PISTOL = &WEAPONS[WEAPON_PISTOL];
 
 #define CHECK(cond)                                                            \
   do {                                                                         \
@@ -46,6 +51,18 @@ static Enemy EnemyAt(int x, int y, float rotation) {
 static void KillAllEnemies(Game *game) {
   for (int e = 0; e < game->enemyCount; e++)
     game->enemies[e].active = false;
+}
+
+// Put the player on the exit and play one frame.
+static void ReachExit(Game *game) {
+  game->player.position = game->map.exit;
+  UpdateGame(game, (GameInput){0});
+}
+
+// Type 'name' one character per frame, like the keyboard does.
+static void TypeName(Game *game, const char *name) {
+  for (const char *c = name; *c; c++)
+    UpdateGame(game, (GameInput){.typed = *c});
 }
 
 // Leave only enemies[index] alive, standing on top of the player.
@@ -91,6 +108,13 @@ static void TestMapParsing(void) {
   CHECK(map.spawns[1].type == ENEMY_BIG);
 
   CHECK(!LoadMapFromText(&map, "####\n#..#\n####\n")); // no player start
+
+  CHECK(LoadMapFromText(&map, "#####\n#P,E#\n#####\n"));
+  CHECK(map.hasExit);
+  CHECK(map.tiles[1][3] == TILE_EXIT);
+  CHECK(map.floors[1][3] == TILE_GRASS); // drawn on the floor next to it
+  CHECK(!IsSolid(TILE_EXIT));
+  CHECK(Vector2Equals(map.exit, TileCenter(3, 1)));
 }
 
 // Flood fill from the player start. Doors count as open, walls/crates don't.
@@ -151,11 +175,14 @@ static void TestLevelFiles(void) {
     CHECK(text != NULL);
     if (text == NULL)
       continue;
-    int starts = 0;
-    for (const char *c = text; *c; c++)
+    int starts = 0, exits = 0;
+    for (const char *c = text; *c; c++) {
       starts += (*c == 'P');
+      exits += (*c == 'E');
+    }
     UnloadFileText(text);
     CHECK(starts == 1);
+    CHECK(exits == 1);
 
     game = (Game){.level = level};
     StartLevel(&game);
@@ -177,7 +204,8 @@ static void TestLevelFiles(void) {
     }
 
     // Every zombie starts outside the first screen the player sees
-    Camera2D camera = GameCamera(&game);
+    Camera2D camera =
+        GameCamera(&game, (Vector2){SCREEN_WIDTH, SCREEN_HEIGHT});
     Rectangle view = {camera.target.x - camera.offset.x,
                       camera.target.y - camera.offset.y, SCREEN_WIDTH,
                       SCREEN_HEIGHT};
@@ -185,6 +213,8 @@ static void TestLevelFiles(void) {
       const Enemy *enemy = &game.enemies[e];
       CHECK(!CheckCollisionCircleRec(enemy->position, enemy->radius, view));
     }
+    CHECK(game.map.hasExit);
+    CHECK(!CheckCollisionPointRec(game.map.exit, view)); // has to be found
 
     CHECK(AllFloorReachable(map));
   }
@@ -230,8 +260,8 @@ static void TestPlayerBlockedByWalls(void) {
 
 // Fire a player shot from 'from' to the right
 static bool FireRight(Shoot shoots[MAX_SHOOTS], Vector2 from) {
-  return FireShoot(shoots, MAX_SHOOTS, from, (Vector2){1, 0}, SHOOT_SPEED,
-                   PLAYER_SHOT_DAMAGE);
+  return FireShoot(shoots, MAX_SHOOTS, from, (Vector2){1, 0},
+                   PISTOL->shotSpeed, PISTOL->damage);
 }
 
 static void TestShootPool(void) {
@@ -243,7 +273,7 @@ static void TestShootPool(void) {
   for (int i = 0; i < MAX_SHOOTS; i++)
     CHECK(FireRight(shoots, from));
   CHECK(!FireRight(shoots, from)); // pool is full
-  CHECK(FloatEquals(shoots[0].damage, PLAYER_SHOT_DAMAGE));
+  CHECK(FloatEquals(shoots[0].damage, PISTOL->damage));
 
   for (int i = 0; i < 100; i++) // long enough to hit the right wall
     UpdateShoots(shoots, MAX_SHOOTS, &testMap);
@@ -276,15 +306,15 @@ static int HitsToKill(EnemyType type) {
   InitEnemy(&enemy, type, (Vector2){0, 0}, 1.0f);
   int hits = 0;
   while (enemy.active && hits < 100) {
-    DamageEnemy(&enemy, PLAYER_SHOT_DAMAGE);
+    DamageEnemy(&enemy, PISTOL->damage);
     hits++;
   }
   return hits;
 }
 
 static void TestHitsToKill(void) {
-  CHECK(HitsToKill(ENEMY_SMALL) == 3);
-  CHECK(HitsToKill(ENEMY_BIG) == 7);
+  CHECK(HitsToKill(ENEMY_SMALL) == 6);
+  CHECK(HitsToKill(ENEMY_BIG) == 14);
 }
 
 static void TestEnemiesSameSize(void) {
@@ -426,13 +456,36 @@ static void TestShotHitsEnemy(void) {
                      .fire = true};
   UpdatePlayer(&game.player, (Vector2){0, 0}, input.mouse, &game.map);
   enemy->position =
-      Vector2Add(PlayerGunTip(&game.player), (Vector2){SHOOT_SPEED, 0});
+      Vector2Add(PlayerGunTip(&game.player), (Vector2){PISTOL->shotSpeed, 0});
 
   UpdateGame(&game, input);
 
-  CHECK(FloatEquals(enemy->health, SMALL_ENEMY_HEALTH - PLAYER_SHOT_DAMAGE));
+  CHECK(FloatEquals(enemy->health, SMALL_ENEMY_HEALTH - PISTOL->damage));
   CHECK(!game.shoots[0].active); // the shot was used up
   CHECK(enemy->state != ENEMY_IDLE); // and the enemy noticed
+}
+
+static void TestKillGivesPoints(void) {
+  InitGame(&game);
+  KillAllEnemies(&game);
+
+  int index = FindEnemyOfType(&game, ENEMY_SMALL);
+  Enemy *enemy = &game.enemies[index];
+  enemy->active = true;
+  enemy->speed = 0;
+  enemy->health = 1; // the next shot kills it
+
+  GameInput input = {.mouse = {game.player.position.x + 500,
+                               game.player.position.y},
+                     .fire = true};
+  UpdatePlayer(&game.player, (Vector2){0, 0}, input.mouse, &game.map);
+  enemy->position =
+      Vector2Add(PlayerGunTip(&game.player), (Vector2){PISTOL->shotSpeed, 0});
+
+  UpdateGame(&game, input);
+
+  CHECK(!enemy->active);
+  CHECK(game.points == SMALL_ENEMY_POINTS);
 }
 
 static void TestContactDamage(void) {
@@ -514,7 +567,20 @@ static void TestLevelProgression(void) {
     game.player.health = 1;
     KillAllEnemies(&game);
     UpdateGame(&game, (GameInput){0});
+    CHECK(!game.levelComplete); // killing everything is not enough
 
+    ReachExit(&game);
+    CHECK(game.levelComplete); // name entry
+    CHECK(game.level == level - 1);
+    UpdateGame(&game, (GameInput){.next = true});
+    CHECK(game.nameSubmitted); // ranking
+    CHECK(!game.levelCleared);
+    UpdateGame(&game, (GameInput){.next = true});
+    CHECK(!game.levelComplete);
+    CHECK(game.levelCleared); // waits in the shop
+
+    UpdateGame(&game, (GameInput){.next = true});
+    CHECK(!game.levelCleared);
     CHECK(game.level == level);
     CHECK(game.player.health == PLAYER_MAX_HEALTH); // refilled
     CHECK(Vector2Equals(game.player.position, game.map.playerStart));
@@ -522,10 +588,138 @@ static void TestLevelProgression(void) {
     CHECK(game.enemyCount > previousCount); // more zombies every level
   }
 
-  KillAllEnemies(&game);
-  UpdateGame(&game, (GameInput){0});
+  ReachExit(&game);
+  UpdateGame(&game, (GameInput){.next = true});
+  UpdateGame(&game, (GameInput){.next = true});
   CHECK(game.gameOver);
   CHECK(game.victory);
+}
+
+static void TestExitWithEnemiesAliveNoBonus(void) {
+  InitGame(&game);
+  CHECK(EnemiesAlive(&game) > 0);
+  ReachExit(&game);
+  CHECK(game.levelComplete);
+  CHECK(!game.clearBonus);
+  CHECK(!game.flawlessBonus);
+  CHECK(game.points == 0);
+  CHECK(game.levelPoints == 0);
+}
+
+static void TestClearBonus(void) {
+  InitGame(&game);
+  KillAllEnemies(&game);
+  game.player.health = 50; // got hit
+  ReachExit(&game);
+  CHECK(game.clearBonus);
+  CHECK(!game.flawlessBonus);
+  CHECK(game.points == CLEAR_BONUS);
+  CHECK(game.levelPoints == CLEAR_BONUS);
+}
+
+static void TestFlawlessBonus(void) {
+  InitGame(&game);
+  KillAllEnemies(&game);
+  ReachExit(&game);
+  CHECK(game.clearBonus);
+  CHECK(game.flawlessBonus);
+  CHECK(game.points == CLEAR_BONUS + FLAWLESS_BONUS);
+}
+
+static void TestNameEntry(void) {
+  InitGame(&game);
+  ReachExit(&game);
+
+  TypeName(&game, "ab-1");
+  CHECK(strcmp(game.playerName, "AB1") == 0); // upper case, no symbols
+  UpdateGame(&game, (GameInput){.erase = true});
+  CHECK(strcmp(game.playerName, "AB") == 0);
+  TypeName(&game, "cdefghijklmnop");
+  CHECK(strlen(game.playerName) == RANKING_NAME_LENGTH);
+
+  game.ranking = (Ranking){0}; // ignore any saved runs
+  UpdateGame(&game, (GameInput){.next = true});
+  CHECK(game.rankingChanged);
+  CHECK(game.rankingPlace == 0);
+  CHECK(strcmp(game.ranking.entries[0].name, "ABCDEFGHIJKL") == 0);
+  CHECK(game.ranking.entries[0].frames == game.levelFrames);
+
+  // Kept for the next run; an empty name is saved as PLAYER
+  InitGame(&game);
+  CHECK(strcmp(game.playerName, "ABCDEFGHIJKL") == 0);
+  game.playerName[0] = '\0';
+  ReachExit(&game);
+  game.ranking = (Ranking){0};
+  UpdateGame(&game, (GameInput){.next = true});
+  CHECK(strcmp(game.ranking.entries[0].name, "PLAYER") == 0);
+  game.playerName[0] = '\0';
+}
+
+static void TestLevelTimerResets(void) {
+  InitGame(&game);
+  for (int i = 0; i < 10; i++)
+    UpdateGame(&game, (GameInput){0});
+  CHECK(game.levelFrames == 10);
+
+  ReachExit(&game);
+  int frames = game.levelFrames;
+  UpdateGame(&game, (GameInput){0}); // stopped on the ranking screen
+  CHECK(game.levelFrames == frames);
+
+  UpdateGame(&game, (GameInput){.next = true});
+  UpdateGame(&game, (GameInput){.next = true});
+  UpdateGame(&game, (GameInput){.next = true}); // leave the shop
+  CHECK(game.level == 1);
+  CHECK(game.levelFrames == 0);
+  CHECK(game.levelPoints == 0);
+}
+
+//------------------------------------------------------------------------------
+// Ranking
+//------------------------------------------------------------------------------
+
+static RankingEntry Entry(const char *name, int points, int frames) {
+  RankingEntry entry = {.points = points, .frames = frames};
+  strcpy(entry.name, name);
+  return entry;
+}
+
+static void TestRankingOrder(void) {
+  Ranking ranking = {0};
+  CHECK(AddRankingEntry(&ranking, Entry("A", 100, 600)) == 0);
+  CHECK(AddRankingEntry(&ranking, Entry("B", 200, 900)) == 0); // more points
+  CHECK(AddRankingEntry(&ranking, Entry("C", 100, 300)) == 1); // A but faster
+  CHECK(strcmp(ranking.entries[0].name, "B") == 0);
+  CHECK(strcmp(ranking.entries[1].name, "C") == 0);
+  CHECK(strcmp(ranking.entries[2].name, "A") == 0);
+
+  for (int i = 0; i < RANKING_SIZE; i++)
+    AddRankingEntry(&ranking, Entry("X", 50, 100));
+  CHECK(ranking.count == RANKING_SIZE);
+  CHECK(AddRankingEntry(&ranking, Entry("LAST", 10, 100)) == -1);
+  CHECK(AddRankingEntry(&ranking, Entry("TOP", 999, 100)) == 0);
+  CHECK(ranking.count == RANKING_SIZE);
+  CHECK(strcmp(ranking.entries[RANKING_SIZE - 1].name, "X") == 0);
+}
+
+static void TestRankingSaveLoad(void) {
+  const char *path = "build/test_ranking.txt";
+  Ranking ranking = {0};
+  AddRankingEntry(&ranking, Entry("MARY JANE", 300, 1234));
+  AddRankingEntry(&ranking, Entry("BOB", 150, 999));
+  CHECK(SaveRanking(&ranking, path));
+
+  Ranking loaded;
+  CHECK(LoadRanking(&loaded, path));
+  CHECK(loaded.count == 2);
+  CHECK(strcmp(loaded.entries[0].name, "MARY JANE") == 0); // keeps spaces
+  CHECK(loaded.entries[0].points == 300);
+  CHECK(loaded.entries[0].frames == 1234);
+  CHECK(strcmp(loaded.entries[1].name, "BOB") == 0);
+  remove(path);
+
+  CHECK(!LoadRanking(&loaded, path)); // missing file
+  CHECK(loaded.count == 0);
 }
 
 static void TestDeathAndRestart(void) {
@@ -554,6 +748,217 @@ static void TestPause(void) {
   CHECK(game.framesCounter == frames); // nothing moves while paused
 }
 
+static int ActiveShoots(const Game *game) {
+  int active = 0;
+  for (int s = 0; s < MAX_SHOOTS; s++)
+    active += game->shoots[s].active;
+  return active;
+}
+
+static void TestShotgunFiresPellets(void) {
+  InitGame(&game);
+  game.weapon = WEAPON_SHOTGUN;
+  GameInput input = {.mouse = {game.player.position.x + 500,
+                               game.player.position.y},
+                     .fire = true};
+
+  UpdateGame(&game, input);
+  CHECK(ActiveShoots(&game) == WEAPONS[WEAPON_SHOTGUN].pellets);
+
+  UpdateGame(&game, input); // still cooling down
+  CHECK(!game.playerFired);
+}
+
+static void TestRifleBurst(void) {
+  const Weapon *rifle = &WEAPONS[WEAPON_RIFLE];
+  InitGame(&game);
+  game.weapon = WEAPON_RIFLE;
+  GameInput fire = {.mouse = {game.player.position.x + 500,
+                              game.player.position.y},
+                    .fire = true};
+  GameInput release = fire;
+  release.fire = false;
+
+  UpdateGame(&game, fire);
+  CHECK(game.playerFired);
+  CHECK(ActiveShoots(&game) == 1);
+
+  // The second shot follows on its own, without a new sound
+  for (int frame = 1; frame <= rifle->burstFrames; frame++) {
+    UpdateGame(&game, release);
+    CHECK(!game.playerFired);
+  }
+  CHECK(ActiveShoots(&game) == 2);
+
+  // Holding the trigger fires the next burst only after fireFrames
+  int nextPull = 0;
+  for (int frame = rifle->burstFrames + 1; frame <= 100 && !nextPull; frame++) {
+    UpdateGame(&game, fire);
+    if (game.playerFired)
+      nextPull = frame;
+  }
+  CHECK(nextPull == rifle->fireFrames);
+}
+
+// Each gun's sound file exists (tests run from the project folder) and its
+// burst makes sense.
+static void TestWeaponSounds(void) {
+  for (int w = 0; w < WEAPON_COUNT; w++) {
+    CHECK(FileExists(WEAPONS[w].sound));
+    CHECK(WEAPONS[w].burst >= 1);
+    CHECK(WEAPONS[w].burst == 1 || WEAPONS[w].burstFrames > 0);
+    CHECK((WEAPONS[w].burst - 1) * WEAPONS[w].burstFrames <
+          WEAPONS[w].fireFrames);
+  }
+}
+
+static void TestShop(void) {
+  const Weapon *shotgun = &WEAPONS[WEAPON_SHOTGUN];
+  InitGame(&game);
+  game.levelCleared = true;
+  CHECK(game.weapon == WEAPON_PISTOL);
+
+  UpdateGame(&game, (GameInput){.buy = 2}); // can't afford it
+  CHECK(!game.owned[WEAPON_SHOTGUN]);
+  CHECK(game.weapon == WEAPON_PISTOL);
+
+  game.points = shotgun->price;
+  UpdateGame(&game, (GameInput){.buy = 2});
+  CHECK(game.owned[WEAPON_SHOTGUN]);
+  CHECK(game.weapon == WEAPON_SHOTGUN);
+  CHECK(game.points == 0);
+
+  UpdateGame(&game, (GameInput){.buy = 1}); // owned guns are free to equip
+  CHECK(game.weapon == WEAPON_PISTOL);
+  UpdateGame(&game, (GameInput){.buy = 2});
+  CHECK(game.weapon == WEAPON_SHOTGUN);
+  CHECK(game.points == 0);
+}
+
+static void TestDeathResetsShop(void) {
+  InitGame(&game);
+  game.points = 100;
+  game.owned[WEAPON_SHOTGUN] = true;
+  game.weapon = WEAPON_SHOTGUN;
+  game.player.health = 0;
+
+  UpdateGame(&game, (GameInput){0});
+  UpdateGame(&game, (GameInput){.restart = true});
+
+  CHECK(game.points == 0);
+  CHECK(game.weapon == WEAPON_PISTOL);
+  CHECK(game.owned[WEAPON_PISTOL]);
+  CHECK(!game.owned[WEAPON_SHOTGUN]);
+}
+
+//------------------------------------------------------------------------------
+// Settings, menu and camera
+//------------------------------------------------------------------------------
+
+static void TestSettingsSaveLoad(void) {
+  const char *path = "build/test_settings.txt";
+  Settings settings = {{1280, 720}, false, 1.75f};
+  CHECK(SaveSettings(&settings, path));
+
+  Settings loaded = DefaultSettings(1920, 1080);
+  CHECK(LoadSettings(&loaded, path));
+  CHECK(loaded.resolution.width == 1280 && loaded.resolution.height == 720);
+  CHECK(!loaded.fullscreen);
+  CHECK(FloatEquals(loaded.sensitivity, 1.75f));
+  remove(path);
+
+  loaded = DefaultSettings(1920, 1080);
+  CHECK(!LoadSettings(&loaded, path)); // missing file keeps the defaults
+  CHECK(loaded.fullscreen && loaded.resolution.width == 1920);
+
+  // Broken values keep the defaults, sensitivity is kept in range
+  CHECK(SaveFileText(path, "width -5\nsensitivity 99\njunk\n"));
+  loaded = DefaultSettings(1920, 1080);
+  CHECK(LoadSettings(&loaded, path));
+  CHECK(loaded.resolution.width == 1920);
+  CHECK(FloatEquals(loaded.sensitivity, SENSITIVITY_MAX));
+  remove(path);
+}
+
+static void TestAvailableResolutions(void) {
+  Resolution list[MAX_RESOLUTIONS];
+  int count = AvailableResolutions(1512, 982, list); // a MacBook screen
+  CHECK(count >= 2);
+  bool hasNative = false;
+  for (int i = 0; i < count; i++) {
+    CHECK(list[i].width <= 1512 && list[i].height <= 982);
+    hasNative |= list[i].width == 1512 && list[i].height == 982;
+    if (i > 0)
+      CHECK(list[i].width >= list[i - 1].width);
+  }
+  CHECK(hasNative);
+
+  count = AvailableResolutions(1920, 1080, list); // native is in the table
+  int found = 0;
+  for (int i = 0; i < count; i++)
+    found += list[i].width == 1920 && list[i].height == 1080;
+  CHECK(found == 1);
+}
+
+static Menu OptionsMenu(Settings settings) {
+  static const Resolution resolutions[] = {{1280, 720}, {1920, 1080}};
+  Menu menu;
+  OpenMenu(&menu, settings, resolutions, 2);
+  UpdateMenu(&menu, (MenuInput){.down = true});    // OPTIONS
+  UpdateMenu(&menu, (MenuInput){.confirm = true}); // open it
+  return menu;
+}
+
+static void TestMenuNavigation(void) {
+  Settings settings = {{1920, 1080}, true, 1.0f};
+  Menu menu;
+  OpenMenu(&menu, settings, NULL, 0);
+  CHECK(menu.open && menu.screen == MENU_MAIN);
+  CHECK(UpdateMenu(&menu, (MenuInput){.back = true}) == MENU_RESUME);
+  CHECK(UpdateMenu(&menu, (MenuInput){.up = true}) == MENU_NONE); // wraps
+  CHECK(UpdateMenu(&menu, (MenuInput){.confirm = true}) == MENU_QUIT);
+
+  menu = OptionsMenu(settings);
+  CHECK(menu.screen == MENU_OPTIONS && menu.selected == 0);
+  UpdateMenu(&menu, (MenuInput){.right = true}); // resolution wraps around
+  CHECK(menu.pending.resolution.width == 1280);
+  UpdateMenu(&menu, (MenuInput){.down = true});
+  UpdateMenu(&menu, (MenuInput){.left = true}); // fullscreen -> windowed
+  CHECK(!menu.pending.fullscreen);
+  UpdateMenu(&menu, (MenuInput){.down = true});
+  for (int i = 0; i < 20; i++)
+    UpdateMenu(&menu, (MenuInput){.right = true});
+  CHECK(FloatEquals(menu.pending.sensitivity, SENSITIVITY_MAX));
+  for (int i = 0; i < 20; i++)
+    UpdateMenu(&menu, (MenuInput){.left = true});
+  CHECK(FloatEquals(menu.pending.sensitivity, SENSITIVITY_MIN));
+
+  UpdateMenu(&menu, (MenuInput){.down = true}); // APPLY
+  CHECK(UpdateMenu(&menu, (MenuInput){.confirm = true}) == MENU_APPLY);
+  CHECK(menu.saved.resolution.width == 1280 && !menu.saved.fullscreen);
+
+  // Back forgets what wasn't applied
+  menu = OptionsMenu(settings);
+  UpdateMenu(&menu, (MenuInput){.right = true});
+  UpdateMenu(&menu, (MenuInput){.back = true});
+  CHECK(menu.screen == MENU_MAIN);
+  CHECK(menu.pending.resolution.width == 1920);
+}
+
+static void TestCameraFillsWithoutShowingMore(void) {
+  InitGame(&game);
+  Vector2 frames[] = {{1920, 1080}, {1280, 720}, {1440, 900},
+                      {1024, 768},  {2560, 1080}, {3840, 2160}};
+  for (int i = 0; i < (int)(sizeof frames / sizeof frames[0]); i++) {
+    Camera2D camera = GameCamera(&game, frames[i]);
+    float width = frames[i].x / camera.zoom;
+    float height = frames[i].y / camera.zoom;
+    CHECK(width <= SCREEN_WIDTH + 0.01f && height <= SCREEN_HEIGHT + 0.01f);
+    CHECK(FloatEquals(width, SCREEN_WIDTH) ||
+          FloatEquals(height, SCREEN_HEIGHT));
+  }
+}
+
 int main(void) {
   SetTraceLogLevel(LOG_WARNING); // keep raylib quiet
 
@@ -572,13 +977,30 @@ int main(void) {
   TestHearing();
   TestShotAlertsEnemy();
   TestShotHitsEnemy();
+  TestKillGivesPoints();
   TestContactDamage();
   TestEnemyShotHurtsPlayer();
   TestGunshotAlertsEnemiesThatHear();
   TestPlayerOpensDoor();
   TestLevelProgression();
+  TestExitWithEnemiesAliveNoBonus();
+  TestClearBonus();
+  TestFlawlessBonus();
+  TestNameEntry();
+  TestLevelTimerResets();
+  TestRankingOrder();
+  TestRankingSaveLoad();
   TestDeathAndRestart();
   TestPause();
+  TestShotgunFiresPellets();
+  TestRifleBurst();
+  TestWeaponSounds();
+  TestShop();
+  TestDeathResetsShop();
+  TestSettingsSaveLoad();
+  TestAvailableResolutions();
+  TestMenuNavigation();
+  TestCameraFillsWithoutShowingMore();
 
   if (failures > 0) {
     printf("%d check(s) failed\n", failures);

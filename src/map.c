@@ -126,6 +126,11 @@ bool LoadMapFromText(Map *map, const char *text) {
       hasPlayer = true;
       markers[y][x] = true;
       break;
+    case 'E':
+      tile = TILE_EXIT;
+      map->exit = TileCenter(x, y);
+      map->hasExit = true;
+      break;
     case 's':
       AddSpawn(map, ENEMY_SMALL, x, y);
       markers[y][x] = true;
@@ -177,6 +182,9 @@ bool LoadMap(Map *map, const char *path) {
     }
   }
   map->playerStart = TileCenter(map->width / 2, map->height / 2);
+  map->tiles[1][map->width - 2] = TILE_EXIT;
+  map->exit = TileCenter(map->width - 2, 1);
+  map->hasExit = true;
   ClearMarkers();
   FillFloorsUnderObjects(map);
   return false;
@@ -282,6 +290,16 @@ static Texture2D FloorTexture(MapTextures textures, Tile floor) {
   }
 }
 
+// Green square with "EXIT" written on it
+static void DrawExit(int x, int y) {
+  Rectangle r = CellRect(x, y);
+  DrawRectangleRec(r, Fade(GREEN, 0.6f));
+  DrawRectangleLinesEx(r, 4, DARKGREEN);
+  int width = MeasureText("EXIT", 20);
+  DrawText("EXIT", (int)r.x + (TILE_SIZE - width) / 2, (int)r.y + 22, 20,
+           WHITE);
+}
+
 // Dark block with an orange edge on each side that faces a non-wall tile
 static void DrawWall(const Map *map, int x, int y) {
   Rectangle r = CellRect(x, y);
@@ -335,6 +353,8 @@ void DrawMap(const Map *map, MapTextures textures, Rectangle view) {
         DrawTexture(textures.crate, x * TILE_SIZE, y * TILE_SIZE, WHITE);
       else if (tile == TILE_DOOR)
         DrawDoor(map, textures.door, x, y);
+      else if (tile == TILE_EXIT)
+        DrawExit(x, y);
     }
   }
 }

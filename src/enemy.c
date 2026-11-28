@@ -17,16 +17,25 @@ typedef struct EnemyStats {
   float contactDamage;
   float shotDamage;
   int fireFrames;
+  int points;
   Color tint;
 } EnemyStats;
 
 static const EnemyStats STATS[] = {
-    [ENEMY_BIG] = {BIG_ENEMY_HEALTH, BIG_ENEMY_SPEED, BIG_ENEMY_CONTACT_DAMAGE,
-                   BIG_ENEMY_SHOT_DAMAGE, BIG_ENEMY_FIRE_FRAMES,
+    [ENEMY_BIG] = {BIG_ENEMY_HEALTH,
+                   BIG_ENEMY_SPEED,
+                   BIG_ENEMY_CONTACT_DAMAGE,
+                   BIG_ENEMY_SHOT_DAMAGE,
+                   BIG_ENEMY_FIRE_FRAMES,
+                   BIG_ENEMY_POINTS,
                    {255, 170, 170, 255}}, // reddish
-    [ENEMY_SMALL] = {SMALL_ENEMY_HEALTH, SMALL_ENEMY_SPEED,
-                     SMALL_ENEMY_CONTACT_DAMAGE, SMALL_ENEMY_SHOT_DAMAGE,
-                     SMALL_ENEMY_FIRE_FRAMES, {255, 255, 255, 255}},
+    [ENEMY_SMALL] = {SMALL_ENEMY_HEALTH,
+                     SMALL_ENEMY_SPEED,
+                     SMALL_ENEMY_CONTACT_DAMAGE,
+                     SMALL_ENEMY_SHOT_DAMAGE,
+                     SMALL_ENEMY_FIRE_FRAMES,
+                     SMALL_ENEMY_POINTS,
+                     {255, 255, 255, 255}},
 };
 
 // Vision cone colors per state
@@ -51,6 +60,7 @@ void InitEnemy(Enemy *enemy, EnemyType type, Vector2 position,
   enemy->contactDamage = stats->contactDamage;
   enemy->shotDamage = stats->shotDamage;
   enemy->fireFrames = stats->fireFrames;
+  enemy->points = stats->points;
   enemy->rotation = (float)GetRandomValue(0, 3) * 90; // face a random side
   enemy->baseRotation = enemy->rotation;
   enemy->idleTimer = (float)GetRandomValue(0, 100); // don't all look in sync
@@ -131,8 +141,9 @@ bool UpdateEnemy(Enemy *enemy, Vector2 playerPosition, const Map *map) {
   case ENEMY_IDLE:
     // Stand still and look left and right
     enemy->idleTimer += 1;
-    enemy->rotation = enemy->baseRotation +
-                      sinf(enemy->idleTimer * IDLE_LOOK_SPEED) * IDLE_LOOK_ANGLE;
+    enemy->rotation =
+        enemy->baseRotation +
+        sinf(enemy->idleTimer * IDLE_LOOK_SPEED) * IDLE_LOOK_ANGLE;
     break;
   }
   return false;

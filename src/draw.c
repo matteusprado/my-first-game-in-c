@@ -17,3 +17,8 @@ void DrawHealthBar(Vector2 center, float width, float health, float maxHealth) {
   DrawRectangle(x, y, (int)width, 4, LIGHTGRAY);
   DrawRectangle(x, y, (int)(width * health / maxHealth), 4, GREEN);
 }
+
+void DrawCenteredText(const char *text, int centerX, int y, int fontSize,
+                      Color color) {
+  DrawText(text, centerX - MeasureText(text, fontSize) / 2, y, fontSize, color);
+}

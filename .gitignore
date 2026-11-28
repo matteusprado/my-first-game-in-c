@@ -1,0 +1,4 @@
+# Saved rankings, written next to the executable
+ranking*.txt
+# Display and mouse options, written next to the executable
+settings.txt

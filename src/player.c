@@ -15,6 +15,9 @@ void InitPlayer(Player *player, Vector2 position) {
   player->aim = (Vector2){0, -1};
   player->health = PLAYER_MAX_HEALTH;
   player->invincibleFrames = 0;
+  player->fireCooldown = 0;
+  player->burstLeft = 0;
+  player->burstTimer = 0;
 }
 
 void UpdatePlayer(Player *player, Vector2 move, Vector2 target,
@@ -27,6 +30,8 @@ void UpdatePlayer(Player *player, Vector2 move, Vector2 target,
 
   if (player->invincibleFrames > 0)
     player->invincibleFrames--;
+  if (player->fireCooldown > 0)
+    player->fireCooldown--;
 }
 
 bool HurtPlayer(Player *player, float damage) {
